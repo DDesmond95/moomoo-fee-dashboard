@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ETF Fee Dashboard</title>
+  <meta
+    name="description"
+    content="Interactive ETF fee dashboard powered by etf_fees.csv"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+  <div class="bg-grid"></div>
+
+  <div class="app-shell">
+    <header class="hero fade-up">
+      <div class="hero__text">
+        <p class="eyebrow">Interactive trading cost explorer</p>
+        <h1>ETF Fee Dashboard</h1>
+        <p class="hero__desc">
+          Explore buying fees, selling fees, and round-trip costs by quantity.
+          Load data directly from <code>etf_fees.csv</code>, sort it, filter it,
+          and inspect the cheapest order sizes.
+        </p>
+      </div>
+
+      <div class="hero__actions">
+        <button id="themeToggleBtn" class="btn btn-secondary" type="button">Light Mode</button>
+        <button id="refreshBtn" class="btn btn-primary" type="button">Reload Data</button>
+        <button id="resetAllBtn" class="btn btn-secondary" type="button">Reset All</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="summary-grid stagger">
+        <article class="stat-card glass">
+          <div class="stat-card__label">Lowest Round Trip Fee</div>
+          <div class="stat-card__value" id="bestRoundTripPct">-</div>
+          <div class="stat-card__meta" id="bestRoundTripQty">-</div>
+        </article>
+
+        <article class="stat-card glass">
+          <div class="stat-card__label">Lowest Buying Fee</div>
+          <div class="stat-card__value" id="bestBuyingPct">-</div>
+          <div class="stat-card__meta" id="bestBuyingQty">-</div>
+        </article>
+
+        <article class="stat-card glass">
+          <div class="stat-card__label">Lowest Selling Fee</div>
+          <div class="stat-card__value" id="bestSellingPct">-</div>
+          <div class="stat-card__meta" id="bestSellingQty">-</div>
+        </article>
+
+        <article class="stat-card glass">
+          <div class="stat-card__label">Rows Loaded</div>
+          <div class="stat-card__value" id="rowsLoaded">-</div>
+          <div class="stat-card__meta">Source: <code>etf_fees.csv</code></div>
+        </article>
+      </section>
+
+      <section class="panel glass fade-up">
+        <div class="panel__header">
+          <div>
+            <p class="section-tag">Tutorial</p>
+            <h2>How to Use This Dashboard</h2>
+          </div>
+        </div>
+
+        <div class="tutorial-grid">
+          <div class="tutorial-card">
+            <h3>1. Read the main columns</h3>
+            <p><strong>Quantity</strong> is the number of shares.</p>
+            <p><strong>Transaction Amount</strong> is the cash needed.</p>
+            <p><strong>Round Trip Fee (%)</strong> is usually the most important column because it shows the total fee burden as a percentage.</p>
+          </div>
+
+          <div class="tutorial-card">
+            <h3>2. Use filters first</h3>
+            <p>Set your minimum or maximum quantity and fee limits.</p>
+            <p>This narrows the table to only the order sizes you actually care about.</p>
+          </div>
+
+          <div class="tutorial-card">
+            <h3>3. Sort by what matters</h3>
+            <p>For cheapest total trade cost, sort by <strong>Round Trip Fee (%)</strong> ascending.</p>
+            <p>For entry-only cost, use <strong>Buying Fee (%)</strong>.</p>
+          </div>
+
+          <div class="tutorial-card">
+            <h3>4. Choose a practical row</h3>
+            <p>The mathematically cheapest row may require too much capital.</p>
+            <p>The best row is usually the lowest fee percentage <em>within your budget</em>.</p>
+          </div>
+        </div>
+
+        <details class="help-box">
+          <summary>Show quick explanation of every metric</summary>
+          <div class="help-box__content">
+            <ul>
+              <li><strong>Quantity</strong>: number of shares.</li>
+              <li><strong>Transaction Amount (USD)</strong>: total trade value before fees.</li>
+              <li><strong>Buying Fee (USD)</strong>: total fee charged on buy.</li>
+              <li><strong>Selling Fee (USD)</strong>: total fee charged on sell.</li>
+              <li><strong>Round Trip Fee (USD)</strong>: buy fee + sell fee.</li>
+              <li><strong>Buying Fee (%)</strong>: buying fee divided by transaction amount.</li>
+              <li><strong>Selling Fee (%)</strong>: selling fee divided by transaction amount.</li>
+              <li><strong>Round Trip Fee (%)</strong>: total trade cost divided by transaction amount.</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel glass fade-up">
+        <div class="panel__header">
+          <div>
+            <p class="section-tag">Overview</p>
+            <h2>Quick Insights</h2>
+          </div>
+        </div>
+
+        <div class="insight-grid">
+          <div class="insight-card">
+            <span class="insight-card__label">Average Round Trip Fee %</span>
+            <span class="insight-card__value" id="avgRoundTripPct">-</span>
+          </div>
+          <div class="insight-card">
+            <span class="insight-card__label">Average Buying Fee %</span>
+            <span class="insight-card__value" id="avgBuyingPct">-</span>
+          </div>
+          <div class="insight-card">
+            <span class="insight-card__label">Average Selling Fee %</span>
+            <span class="insight-card__value" id="avgSellingPct">-</span>
+          </div>
+          <div class="insight-card">
+            <span class="insight-card__label">Best Quantity (Round Trip)</span>
+            <span class="insight-card__value" id="bestQuantityValue">-</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel glass fade-up">
+        <div class="panel__header">
+          <div>
+            <p class="section-tag">Filtering</p>
+            <h2>Refine the Data</h2>
+          </div>
+        </div>
+
+        <div class="filters-grid">
+          <label class="field">
+            <span class="field__label">Minimum Quantity</span>
+            <input id="minQuantity" type="number" min="1" placeholder="e.g. 10" />
+          </label>
+
+          <label class="field">
+            <span class="field__label">Maximum Quantity</span>
+            <input id="maxQuantity" type="number" min="1" placeholder="e.g. 500" />
+          </label>
+
+          <label class="field">
+            <span class="field__label">Maximum Round Trip Fee %</span>
+            <input id="maxRoundTripPct" type="number" step="0.01" placeholder="e.g. 2.50" />
+          </label>
+
+          <label class="field">
+            <span class="field__label">Maximum Buying Fee %</span>
+            <input id="maxBuyingPct" type="number" step="0.01" placeholder="e.g. 1.20" />
+          </label>
+
+          <label class="field">
+            <span class="field__label">Maximum Selling Fee %</span>
+            <input id="maxSellingPct" type="number" step="0.01" placeholder="e.g. 1.30" />
+          </label>
+
+          <label class="field">
+            <span class="field__label">Search Quantity</span>
+            <input id="quantitySearch" type="text" placeholder="e.g. 100" />
+          </label>
+
+          <label class="field">
+            <span class="field__label">Sort By</span>
+            <select id="sortBy">
+              <option value="Round Trip Fee (%)">Round Trip Fee (%)</option>
+              <option value="Buying Fee (%)">Buying Fee (%)</option>
+              <option value="Selling Fee (%)">Selling Fee (%)</option>
+              <option value="Transaction Amount (USD)">Transaction Amount (USD)</option>
+              <option value="Round Trip Fee (USD)">Round Trip Fee (USD)</option>
+              <option value="Buying Fee (USD)">Buying Fee (USD)</option>
+              <option value="Selling Fee (USD)">Selling Fee (USD)</option>
+              <option value="Quantity">Quantity</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Sort Direction</span>
+            <select id="sortDirection">
+              <option value="asc" selected>Ascending</option>
+              <option value="desc">Descending</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Rows Per Page</span>
+            <select id="rowsPerPage">
+              <option value="20" selected>20</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+              <option value="200">200</option>
+              <option value="1000">1000</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="filter-actions">
+          <button id="applyFiltersBtn" class="btn btn-primary" type="button">Apply Filters</button>
+          <button id="clearFiltersBtn" class="btn btn-secondary" type="button">Clear Filters</button>
+        </div>
+      </section>
+
+      <section class="panel glass fade-up">
+        <div class="panel__header">
+          <div>
+            <p class="section-tag">Cheapest orders</p>
+            <h2>Top 20 Lowest Round Trip Fee %</h2>
+          </div>
+        </div>
+
+        <div class="table-wrap compact">
+          <table id="topTable">
+            <thead>
+              <tr>
+                <th>Quantity</th>
+                <th>Transaction Amount (USD)</th>
+                <th>Buying Fee (USD)</th>
+                <th>Selling Fee (USD)</th>
+                <th>Round Trip Fee (USD)</th>
+                <th>Buying Fee (%)</th>
+                <th>Selling Fee (%)</th>
+                <th>Round Trip Fee (%)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel glass fade-up">
+        <div class="panel__header panel__header--spread">
+          <div>
+            <p class="section-tag">Full table</p>
+            <h2>Fee Data</h2>
+          </div>
+
+          <div class="table-tools">
+            <div class="result-count" id="resultCount">0 results</div>
+            <button id="downloadFilteredBtn" class="btn btn-secondary" type="button">Download Filtered CSV</button>
+          </div>
+        </div>
+
+        <div class="table-wrap large">
+          <table id="fullTable">
+            <thead>
+              <tr>
+                <th data-key="Quantity">Quantity</th>
+                <th data-key="Transaction Amount (USD)">Transaction Amount (USD)</th>
+                <th data-key="Buying Fee (USD)">Buying Fee (USD)</th>
+                <th data-key="Selling Fee (USD)">Selling Fee (USD)</th>
+                <th data-key="Round Trip Fee (USD)">Round Trip Fee (USD)</th>
+                <th data-key="Buying Fee (%)">Buying Fee (%)</th>
+                <th data-key="Selling Fee (%)">Selling Fee (%)</th>
+                <th data-key="Round Trip Fee (%)">Round Trip Fee (%)</th>
+              </tr>
+            </thead>
+            <tbody id="fullTableBody"></tbody>
+          </table>
+
+          <div id="emptyState" class="empty-state hidden">
+            <h3>No matching rows</h3>
+            <p>Try widening your filters or click “Clear Filters”.</p>
+          </div>
+        </div>
+
+        <div class="pagination">
+          <button id="prevPageBtn" class="btn btn-secondary" type="button">Previous</button>
+          <div class="pagination__info" id="paginationInfo">Page 1 of 1</div>
+          <button id="nextPageBtn" class="btn btn-secondary" type="button">Next</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer fade-up">
+      <p>Built as a static dashboard for GitHub Pages. Data source: <code>etf_fees.csv</code>.</p>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>

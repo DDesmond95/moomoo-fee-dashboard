@@ -1,0 +1,100 @@
+name: Build and Deploy Fee Dashboard
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+
+      - name: Run fee generator
+        run: |
+          python main.py
+
+      - name: Prepare Pages site
+        run: |
+          mkdir -p site
+          cp index.html site/index.html
+          cp style.css site/style.css
+          cp script.js site/script.js
+          cp etf_fees.csv site/etf_fees.csv
+          touch site/.nojekyll
+
+      - name: Add workflow summary
+        run: |
+          python - <<'PY'
+          import csv
+
+          rows = []
+          with open("etf_fees.csv", newline="", encoding="utf-8") as f:
+              reader = csv.DictReader(f)
+              for row in reader:
+                  row["Round Trip Fee (%)"] = float(row["Round Trip Fee (%)"])
+                  row["Quantity"] = int(row["Quantity"])
+                  rows.append(row)
+
+          rows.sort(key=lambda x: x["Round Trip Fee (%)"])
+          top = rows[:10]
+
+          with open("summary.md", "w", encoding="utf-8") as f:
+              f.write("# ETF Fee Dashboard\n\n")
+              f.write("## Top 10 Lowest Round Trip Fee (%)\n\n")
+              f.write("| Quantity | Round Trip Fee (%) |\n")
+              f.write("|---:|---:|\n")
+              for row in top:
+                  f.write(f"| {row['Quantity']} | {row['Round Trip Fee (%)']:.2f}% |\n")
+          PY
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fee-dashboard-files
+          path: |
+            etf_fees.csv
+            summary.md
+            site/**
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

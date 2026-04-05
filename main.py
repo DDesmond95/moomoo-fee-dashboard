@@ -1,66 +1,124 @@
 import csv
+from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING
 
-from decimal import Decimal, ROUND_HALF_UP
 
 # Constants
-COMMISSION_RATE = 0.0003  # 0.03%
-PLATFORM_FEE = 0.99  # USD
-SETTLEMENT_FEE_PER_SHARE = 0.003  # USD
-SETTLEMENT_FEE_CAP_RATE = 0.01  # 1% of transaction amount
-SEC_FEE_RATE = 0.0000278  # Applicable on sell, per transaction amount
-SEC_FEE_MIN = 0.01  # Minimum SEC Fee
-TAF_RATE = 0.000166  # Applicable on sell, per share
-TAF_MIN = 0.01  # Minimum TAF
-TAF_MAX = 7.27  # Maximum TAF
-STAMP_DUTY_PER_1000 = 1  # RM 1 for every RM 1000
-STAMP_DUTY_CAP = 1000  # RM
-
-def calculate_stamp_duty(transaction_amount):
-    stamp_duty = (transaction_amount // 1000) * STAMP_DUTY_PER_1000
-    if transaction_amount % 1000 > 0:
-        stamp_duty += STAMP_DUTY_PER_1000  # Add for the fractional part
-    return stamp_duty # Cap at RM 1000
+COMMISSION_RATE = Decimal("0.0003")          # 0.03%
+PLATFORM_FEE = Decimal("0.99")               # USD
+SETTLEMENT_FEE_PER_SHARE = Decimal("0.003")  # USD per share
+SETTLEMENT_FEE_CAP_RATE = Decimal("0.01")    # 1% of transaction amount
+SEC_FEE_RATE = Decimal("0.0000278")          # Sell-side, per transaction amount
+SEC_FEE_MIN = Decimal("0.01")                # Minimum SEC fee
+TAF_RATE = Decimal("0.000166")               # Sell-side, per share
+TAF_MIN = Decimal("0.01")                    # Minimum TAF
+TAF_MAX = Decimal("7.27")                    # Maximum TAF
+STAMP_DUTY_PER_1000 = Decimal("1")           # 1 per 1000 of transaction amount
+STAMP_DUTY_CAP = Decimal("1000")             # Cap
 
 
-def calculate_fees(price, quantity):
+def money(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-    # Calculate transaction amount
-    transaction_amount = price * quantity
 
-    # Buying fees
-    commission = round(transaction_amount * COMMISSION_RATE, 2)
-    platform_fee = PLATFORM_FEE
-    settlement_fee = float(Decimal(str(quantity * SETTLEMENT_FEE_PER_SHARE)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-    
+def calculate_stamp_duty(transaction_amount: Decimal) -> Decimal:
+    if transaction_amount <= 0:
+        return Decimal("0.00")
+
+    units = (transaction_amount / Decimal("1000")).quantize(
+        Decimal("1"), rounding=ROUND_CEILING
+    )
+    stamp_duty = units * STAMP_DUTY_PER_1000
+    return min(stamp_duty, STAMP_DUTY_CAP)
+
+
+def calculate_commission(transaction_amount: Decimal) -> Decimal:
+    return money(transaction_amount * COMMISSION_RATE)
+
+
+def calculate_settlement_fee(quantity: int, transaction_amount: Decimal) -> Decimal:
+    raw_fee = Decimal(quantity) * SETTLEMENT_FEE_PER_SHARE
+    capped_fee = min(raw_fee, transaction_amount * SETTLEMENT_FEE_CAP_RATE)
+    return money(capped_fee)
+
+
+def calculate_buying_fee(price: Decimal, quantity: int) -> tuple[Decimal, Decimal]:
+    transaction_amount = price * Decimal(quantity)
+
+    commission = calculate_commission(transaction_amount)
+    settlement_fee = calculate_settlement_fee(quantity, transaction_amount)
     stamp_duty = calculate_stamp_duty(transaction_amount)
-    
-    total_buying_fee = commission + platform_fee + settlement_fee + stamp_duty
 
-    
+    total_buying_fee = commission + PLATFORM_FEE + settlement_fee + stamp_duty
 
-    # Selling fees
-    sec_fee = max(round(transaction_amount * SEC_FEE_RATE, 4), SEC_FEE_MIN)
-    taf_fee = max(min(round(quantity * TAF_RATE, 4), TAF_MAX), TAF_MIN)
+    return money(transaction_amount), money(total_buying_fee)
 
-    total_selling_fee = sec_fee + taf_fee + total_buying_fee  # Includes buying fees for selling calculation.
 
-    return transaction_amount, total_buying_fee, total_selling_fee
+def calculate_selling_fee(price: Decimal, quantity: int) -> tuple[Decimal, Decimal]:
+    transaction_amount = price * Decimal(quantity)
 
-def save_to_csv(price):
+    commission = calculate_commission(transaction_amount)
+    settlement_fee = calculate_settlement_fee(quantity, transaction_amount)
+    stamp_duty = calculate_stamp_duty(transaction_amount)
+
+    sec_fee = max(money(transaction_amount * SEC_FEE_RATE), SEC_FEE_MIN)
+    taf_fee = min(max(money(Decimal(quantity) * TAF_RATE), TAF_MIN), TAF_MAX)
+
+    total_selling_fee = (
+        commission
+        + PLATFORM_FEE
+        + settlement_fee
+        + stamp_duty
+        + sec_fee
+        + taf_fee
+    )
+
+    return money(transaction_amount), money(total_selling_fee)
+
+
+def calculate_fees(price: Decimal, quantity: int) -> tuple[Decimal, Decimal, Decimal]:
+    transaction_amount, buying_fee = calculate_buying_fee(price, quantity)
+    _, selling_fee = calculate_selling_fee(price, quantity)
+    return transaction_amount, buying_fee, selling_fee
+
+
+def save_to_csv(price: Decimal, max_quantity: int = 799) -> None:
     filename = "etf_fees.csv"
-    with open(filename, mode="w", newline="") as file:
-        writer = csv.writer(file)
-        writer.writerow(["Quantity", "Transaction Fee", "Buying Fee (USD)", "Selling Fee (USD)"])
 
-        for quantity in range(1, 800):
+    with open(filename, mode="w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow([
+            "Quantity",
+            "Transaction Amount (USD)",
+            "Buying Fee (USD)",
+            "Selling Fee (USD)",
+            "Round Trip Fee (USD)",
+            "Buying Fee (%)",
+            "Selling Fee (%)",
+            "Round Trip Fee (%)",
+        ])
+
+        for quantity in range(1, max_quantity + 1):
             transaction_amount, buying_fee, selling_fee = calculate_fees(price, quantity)
-            writer.writerow([quantity,transaction_amount, buying_fee, buying_fee / transaction_amount])
+            round_trip_fee = buying_fee + selling_fee
+
+            writer.writerow([
+                quantity,
+                float(transaction_amount),
+                float(buying_fee),
+                float(selling_fee),
+                float(money(round_trip_fee)),
+                float(money((buying_fee / transaction_amount) * Decimal("100"))),
+                float(money((selling_fee / transaction_amount) * Decimal("100"))),
+                float(money((round_trip_fee / transaction_amount) * Decimal("100"))),
+            ])
 
     print(f"Fee data has been saved to {filename}")
 
+
 def main():
-    price = 96.830
+    price = Decimal("96.830")
     save_to_csv(price)
+
 
 if __name__ == "__main__":
     main()
